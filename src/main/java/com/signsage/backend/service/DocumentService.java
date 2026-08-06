@@ -3,6 +3,7 @@ package com.signsage.backend.service;
 import com.signsage.backend.dto.AuditLogResponse;
 import com.signsage.backend.dto.DailyCount;
 import com.signsage.backend.dto.DashboardStatsResponse;
+import com.signsage.backend.dto.DocumentListResponse;
 import com.signsage.backend.dto.DocumentResponse;
 import com.signsage.backend.dto.PresignedUrlResponse;
 import com.signsage.backend.dto.SignerStats;
@@ -17,7 +18,10 @@ import com.signsage.backend.repository.AuditLogRepository;
 import com.signsage.backend.repository.DocumentRepository;
 import com.signsage.backend.repository.SignerRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,6 +32,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +51,7 @@ public class DocumentService {
     private final PdfSigningService pdfSigningService;
     private final EmailService emailService;
     private final AuditLogService auditLogService;
+    private final JdbcTemplate jdbcTemplate;
     private final String bucket;
 
     public DocumentService(DocumentRepository documentRepository,
@@ -55,6 +61,7 @@ public class DocumentService {
                            PdfSigningService pdfSigningService,
                            EmailService emailService,
                            AuditLogService auditLogService,
+                           JdbcTemplate jdbcTemplate,
                            @Value("${aws.bucket}") String bucket) {
         this.documentRepository = documentRepository;
         this.signerRepository = signerRepository;
@@ -63,6 +70,7 @@ public class DocumentService {
         this.pdfSigningService = pdfSigningService;
         this.emailService = emailService;
         this.auditLogService = auditLogService;
+        this.jdbcTemplate = jdbcTemplate;
         this.bucket = bucket;
     }
 
@@ -113,6 +121,20 @@ public class DocumentService {
                 .toList();
     }
 
+    public DocumentListResponse listDocuments(User owner, Pageable pageable) {
+        Page<Document> page = documentRepository.findByOwner(owner, pageable);
+        List<DocumentResponse> documents = page.getContent().stream()
+                .map(this::toResponse)
+                .toList();
+        return new DocumentListResponse(
+                documents,
+                page.getNumber(),
+                page.getSize(),
+                page.getTotalElements(),
+                page.hasNext()
+        );
+    }
+
     public DocumentResponse getDocument(User owner, Long id) {
         Document document = findOwnedDocument(owner, id);
         return toResponse(document);
@@ -124,6 +146,7 @@ public class DocumentService {
         return new PresignedUrlResponse(url);
     }
 
+    @Transactional
     public void deleteDocument(User owner, Long id) {
         Document document = findOwnedDocument(owner, id);
 
@@ -133,6 +156,12 @@ public class DocumentService {
         }
 
         s3Service.deleteObject(document.getS3Key());
+        if (document.getFinalS3Key() != null) {
+            s3Service.deleteObject(document.getFinalS3Key());
+        }
+
+        jdbcTemplate.update("DELETE FROM vector_store WHERE (metadata->>'documentId')::int = ?", document.getId());
+        auditLogRepository.deleteByDocument(document);
         documentRepository.delete(document);
     }
 
@@ -204,24 +233,36 @@ public class DocumentService {
         }
 
         LocalDate today = LocalDate.now();
-        LocalDate startDate = today.minusDays(29);
-        LocalDateTime startOfRange = startDate.atStartOfDay();
-        LocalDateTime endOfRange = today.plusDays(1).atStartOfDay();
-
-        List<Document> completedDocs = documentRepository
-                .findByOwnerAndStatusAndFinalizedAtBetween(owner, DocumentStatus.COMPLETED, startOfRange, endOfRange);
-
-        Map<LocalDate, Long> completedByDate = completedDocs.stream()
-                .collect(java.util.stream.Collectors.groupingBy(
-                        d -> d.getFinalizedAt().toLocalDate(),
-                        java.util.stream.Collectors.counting()));
-
-        List<DailyCount> completedOverTime = new java.util.ArrayList<>();
         DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE;
-        for (int i = 0; i < 30; i++) {
-            LocalDate date = startDate.plusDays(i);
-            int count = completedByDate.getOrDefault(date, 0L).intValue();
-            completedOverTime.add(new DailyCount(date.format(formatter), count));
+        List<DailyCount> completedOverTime = new java.util.ArrayList<>();
+
+        List<Document> allCompleted = documentRepository.findByOwnerAndStatus(owner, DocumentStatus.COMPLETED);
+        if (!allCompleted.isEmpty()) {
+            LocalDateTime latestCompletedAt = allCompleted.stream()
+                    .map(d -> d.getFinalizedAt() != null ? d.getFinalizedAt() : d.getCreatedAt())
+                    .max(Comparator.naturalOrder())
+                    .orElseThrow();
+
+            LocalDate latestDate = latestCompletedAt.toLocalDate();
+            LocalDate endDate = !latestDate.isBefore(today.minusDays(29)) ? today : latestDate;
+            LocalDate startDate = endDate.minusDays(29);
+
+            LocalDateTime startOfRange = startDate.atStartOfDay();
+            LocalDateTime endOfRange = endDate.plusDays(1).atStartOfDay();
+
+            List<Document> completedDocs = documentRepository
+                    .findCompletedByOwnerAndDateRange(owner, DocumentStatus.COMPLETED, startOfRange, endOfRange);
+
+            Map<LocalDate, Long> completedByDate = completedDocs.stream()
+                    .collect(java.util.stream.Collectors.groupingBy(
+                            d -> (d.getFinalizedAt() != null ? d.getFinalizedAt() : d.getCreatedAt()).toLocalDate(),
+                            java.util.stream.Collectors.counting()));
+
+            for (int i = 0; i < 30; i++) {
+                LocalDate date = startDate.plusDays(i);
+                int count = completedByDate.getOrDefault(date, 0L).intValue();
+                completedOverTime.add(new DailyCount(date.format(formatter), count));
+            }
         }
 
         List<Signer> signers = signerRepository.findByDocumentOwnerAndDocumentStatusNot(owner, DocumentStatus.SUPERSEDED);

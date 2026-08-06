@@ -86,6 +86,13 @@ public class Document {
     @Column(name = "expiration_date")
     private LocalDate expirationDate;
 
+    @Column(name = "sent_at")
+    private LocalDateTime sentAt;
+
+    @Column(nullable = false, name = "seeded", columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean seeded = false;
+
     @OneToMany(mappedBy = "document", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @Builder.Default
     private List<Signer> signers = new ArrayList<>();

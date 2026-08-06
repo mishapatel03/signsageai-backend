@@ -999,6 +999,56 @@ curl -s -X DELETE http://localhost:8080/api/agent/messages \
 
 ---
 
+## Dev Seeding (dev-only)
+
+> **⚠️ WARNING: These endpoints are intended for local development and demos only. They create and destroy synthetic data, including documents, signers, S3 objects, and vector embeddings. Do NOT enable `ENABLE_DEV_SEEDING` in any real or production environment.**
+
+These endpoints are gated by the `ENABLE_DEV_SEEDING` environment variable. When that variable is not `true`, the routes are unregistered and the server returns `404` as if they did not exist.
+
+### `POST /api/dev/seed`
+
+Generates ~25-30 synthetic `Document` and `Signer` rows for the authenticated user, uploads 5 sample PDFs to S3, and creates realistic demo data with a believable mix of statuses and timestamps spread across the last 60 days.
+
+For 2-3 featured documents, it also runs the real indexing, AI contract review, and version-comparison pipelines so those documents have genuine AI-generated risk scores, citations, and change summaries.
+
+**Request:**
+
+```bash
+curl -s -X POST http://localhost:8080/api/dev/seed \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Response:** `200 OK`
+
+```json
+{
+  "seededDocuments": 30
+}
+```
+
+**Errors:**
+- `401` — Missing or invalid JWT.
+- `404` — Endpoint is disabled (default if `ENABLE_DEV_SEEDING` is not `true`).
+
+### `POST /api/dev/seed/clear`
+
+Deletes all data previously seeded by `POST /api/dev/seed` for the authenticated user, including related S3 objects, vector embeddings, and audit logs.
+
+**Request:**
+
+```bash
+curl -s -X POST http://localhost:8080/api/dev/seed/clear \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Response:** `204 No Content`
+
+**Errors:**
+- `401` — Missing or invalid JWT.
+- `404` — Endpoint is disabled.
+
+---
+
 ## Common Status Codes
 
 | Code | Meaning |

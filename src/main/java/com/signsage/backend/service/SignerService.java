@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -95,6 +96,7 @@ public class SignerService {
 
         signerRepository.saveAll(signers);
         document.setStatus(DocumentStatus.SENT);
+        document.setSentAt(LocalDateTime.now());
         auditLogService.log(document, AuditAction.SENT, owner.getEmail(), null);
 
         return signers.stream().map(this::toResponse).toList();

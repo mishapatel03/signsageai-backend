@@ -6,6 +6,7 @@ import com.signsage.backend.dto.AuditLogResponse;
 import com.signsage.backend.dto.ComparisonResponse;
 import com.signsage.backend.dto.ContractReviewResult;
 import com.signsage.backend.dto.DashboardStatsResponse;
+import com.signsage.backend.dto.DocumentListResponse;
 import com.signsage.backend.dto.DocumentResponse;
 import com.signsage.backend.dto.DocumentVersionResponse;
 import com.signsage.backend.dto.IndexDocumentResponse;
@@ -19,6 +20,8 @@ import com.signsage.backend.service.DocumentReviewService;
 import com.signsage.backend.service.DocumentRevisionService;
 import com.signsage.backend.service.DocumentService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -63,8 +66,15 @@ public class DocumentController {
     }
 
     @GetMapping
-    public ResponseEntity<List<DocumentResponse>> list(@AuthenticationPrincipal UserPrincipal principal) {
-        return ResponseEntity.ok(documentService.listDocuments(principal.getUser()));
+    public ResponseEntity<?> list(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        if (page == null || size == null) {
+            return ResponseEntity.ok(documentService.listDocuments(principal.getUser()));
+        }
+        PageRequest pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        return ResponseEntity.ok(documentService.listDocuments(principal.getUser(), pageable));
     }
 
     @GetMapping("/stats")

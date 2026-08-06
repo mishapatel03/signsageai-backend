@@ -87,6 +87,11 @@ export $(grep -v '^#' .env | xargs)
 
 # Clean and start if you see missing-class or stale-dependency errors
 mvn clean spring-boot:run
+
+#kill -9 $(lsof -ti :8080)
+
+# set -a; source .env; set +a; ENABLE_DEV_SEEDING=true mvn -q spring-boot:run
+
 ```
 
 The app runs on `http://localhost:${SERVER_PORT}` (default `8080`) using the `dev` profile.

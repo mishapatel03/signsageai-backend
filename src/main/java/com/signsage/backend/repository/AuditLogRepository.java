@@ -14,4 +14,6 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     List<AuditLog> findByDocumentOrderByTimestampAsc(Document document);
 
     boolean existsByDocumentAndActionAndMetadata(Document document, AuditAction action, String metadata);
+
+    void deleteByDocument(Document document);
 }

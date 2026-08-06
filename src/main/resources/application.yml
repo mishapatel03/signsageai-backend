@@ -48,5 +48,11 @@ aws:
   bucket: ${S3_BUCKET_NAME}
   region: ${AWS_REGION}
 
+# ⚠️ DEV-ONLY: NEVER enable this in production or any real environment.
+# When true, exposes /api/dev/seed and /api/dev/seed/clear which create and destroy demo data.
+dev:
+  seeding:
+    enabled: ${ENABLE_DEV_SEEDING:false}
+
 frontend:
   url: ${FRONTEND_URL:http://localhost:3000}
